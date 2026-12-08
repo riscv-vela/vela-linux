@@ -31,11 +31,31 @@ struct sbiret sbi_sm_create_shm(unsigned long pa, unsigned long size)
                    pa, size, 0, 0, 0, 0);
 }
 
-struct sbiret sbi_sm_map_shm(unsigned long rid)
+/* Unlike the other calls, SBI_SM_MAP_SHM_REGION returns the mapping's physical
+ * address and size in a2/a3.  sbi_ecall() returns only a0/a1, and a2/a3 are
+ * caller-saved temporaries that the wrapper's return path and any following C
+ * statement would clobber, so the ecall is issued inline here and a0..a3 are
+ * read out at the call site before anything else can touch them. */
+struct keystone_sbi_map_shm_ret sbi_sm_map_shm(unsigned long rid)
 {
-  return sbi_ecall(SBI_EXT_EXPERIMENTAL_KEYSTONE_ENCLAVE,
-                   SBI_SM_MAP_SHM_REGION,
-                   rid, 0, 0, 0, 0, 0);
+  register unsigned long a0 asm("a0") = rid;
+  register unsigned long a1 asm("a1") = 0;
+  register unsigned long a2 asm("a2") = 0;
+  register unsigned long a3 asm("a3") = 0;
+  register unsigned long a6 asm("a6") = SBI_SM_MAP_SHM_REGION;
+  register unsigned long a7 asm("a7") = SBI_EXT_EXPERIMENTAL_KEYSTONE_ENCLAVE;
+  struct keystone_sbi_map_shm_ret ret;
+
+  asm volatile("ecall"
+               : "+r"(a0), "+r"(a1), "+r"(a2), "+r"(a3)
+               : "r"(a6), "r"(a7)
+               : "memory");
+
+  ret.error = a0;
+  ret.value = a1;
+  ret.pa = a2;
+  ret.size = a3;
+  return ret;
 }
 
 struct sbiret sbi_sm_unmap_shm(unsigned long rid)

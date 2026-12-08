@@ -9,13 +9,6 @@
 #include <linux/uaccess.h>
 #include <linux/string.h>
 
-#define read_reg(reg)                                     \
-  ({                                                      \
-    unsigned long __v;                                    \
-    __asm__ __volatile__("mv %0, " #reg : "=r"(__v) : :); \
-    __v;                                                  \
-  })
-
 int keystone_create_enclave(struct file *filep, unsigned long arg);
 int keystone_finalize_enclave(unsigned long arg);
 int keystone_run_enclave(unsigned long data);
@@ -290,7 +283,7 @@ error:
 
 int map_shm(unsigned long arg)
 {
-  struct sbiret ret;
+  struct keystone_sbi_map_shm_ret ret;
   struct keystone_ioctl_map_shm *params = (struct keystone_ioctl_map_shm *)arg;
   ret = sbi_sm_map_shm(params->rid);
   if (ret.error)
@@ -299,8 +292,8 @@ int map_shm(unsigned long arg)
     goto error;
   }
   map_pending = 1;
-  map_pa = read_reg(a2);
-  map_size = read_reg(a3);
+  map_pa = ret.pa;
+  map_size = ret.size;
   map_rid = params->rid;
 
   params->size = map_size;
