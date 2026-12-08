@@ -39,9 +39,17 @@ int epm_init(struct epm *epm, unsigned int min_pages)
   unsigned long count = min_pages;
   phys_addr_t device_phys_addr = 0;
 
+  /* min_pages comes straight from an untrusted host ioctl.  Reject 0 -- which
+   * would make (min_pages - 1) wrap to UINT_MAX and feed garbage to the order
+   * math -- and absurdly large requests, before computing the order.  (The old
+   * ilog2(min_pages - 1) + 1 was also undefined for min_pages == 1, i.e.
+   * ilog2(0); order_base_2() gives the correct ceil(log2) for all >= 1.) */
+  if (min_pages == 0 || min_pages > (1U << 20) /* 4 GiB of 4 KiB pages */)
+    return -EINVAL;
+
   /* try to allocate contiguous memory */
   epm->is_cma = 0;
-  order = ilog2(min_pages - 1) + 1;
+  order = order_base_2(min_pages);
   count = 0x1 << order;
 
   keystone_info("epm_init - min_pages: %d order: %lu MAX_PAGE_ORDER: %d\n", min_pages, order, MAX_PAGE_ORDER);
