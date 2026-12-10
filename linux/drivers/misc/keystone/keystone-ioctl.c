@@ -260,9 +260,11 @@ int create_shm(unsigned long args)
   struct sbiret ret;
   struct keystone_ioctl_create_shm *ioctl_args = (struct keystone_ioctl_create_shm *)args;
 
+  /* allocate_shm() signals every failure with (uintptr_t)-1, not 0, so testing
+   * only !pa let the sentinel through and passed 0xFFF..F to the SM as a PA. */
   unsigned long pa = allocate_shm(&host_enclave, ioctl_args->size);
-  if (!pa)
-    return -1;
+  if (pa == (unsigned long)-1 || !pa)
+    return -ENOMEM;
 
   ret = sbi_sm_create_shm(pa, ioctl_args->size);
   if (ret.error)
