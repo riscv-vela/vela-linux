@@ -129,7 +129,16 @@ int utm_init(struct utm *utm, size_t untrusted_size)
   unsigned long order = 0;
   unsigned long count;
   req_pages += PAGE_UP(untrusted_size) / PAGE_SIZE;
-  order = ilog2(req_pages - 1) + 1;
+
+  /* untrusted_size comes straight from an untrusted host ioctl.  Reject 0 --
+   * which would make (req_pages - 1) wrap to ULONG_MAX and feed garbage to the
+   * order math -- and absurdly large requests.  order_base_2() gives the correct
+   * ceil(log2) for all req_pages >= 1 (the old ilog2(req_pages - 1) + 1 was also
+   * undefined for req_pages == 1, i.e. ilog2(0)).  Same fix as epm_init. */
+  if (req_pages == 0 || req_pages > (1U << 20) /* 4 GiB of 4 KiB pages */)
+    return -EINVAL;
+
+  order = order_base_2(req_pages);
   count = 0x1 << order;
 
   utm->order = order;
@@ -158,7 +167,15 @@ int keystone_shm_init(struct shm *shm, size_t shared_size)
   unsigned long order = 0;
   unsigned long count;
   unsigned long req_pages = PAGE_UP(shared_size) / PAGE_SIZE;
-  order = ilog2(req_pages - 1) + 1;
+
+  /* shared_size comes straight from an untrusted host ioctl.  Reject 0 and
+   * absurdly large requests before the order math (same fix as epm_init /
+   * utm_init); the old ilog2(req_pages - 1) + 1 was undefined for req_pages
+   * <= 1 and wrapped for req_pages == 0. */
+  if (req_pages == 0 || req_pages > (1U << 20) /* 4 GiB of 4 KiB pages */)
+    return -EINVAL;
+
+  order = order_base_2(req_pages);
   count = 0x1 << order;
 
   shm->order = order;
