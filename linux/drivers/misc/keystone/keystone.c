@@ -54,6 +54,7 @@ int keystone_mmap(struct file* filp, struct vm_area_struct *vma)
   struct enclave* enclave;
   unsigned long vsize, psize;
   vaddr_t paddr;
+  int ret;
   enclave = get_enclave_by_id((unsigned long) filp->private_data);
   if(!enclave) {
     keystone_err("invalid enclave id\n");
@@ -65,23 +66,38 @@ int keystone_mmap(struct file* filp, struct vm_area_struct *vma)
   vsize = vma->vm_end - vma->vm_start;
 
   if(enclave->is_init){
+    unsigned long epm_pages = epm->size >> PAGE_SHIFT;
+    unsigned long off;
+
     if (vsize > PAGE_SIZE)
       return -EINVAL;
-    paddr = epm->pa + (vma->vm_pgoff << PAGE_SHIFT);
-    remap_pfn_range(vma,
+    /* vm_pgoff is the attacker-controlled mmap offset.  Keep the mapping inside
+     * the EPM: bound the page offset first so the shift below cannot wrap, then
+     * make sure the range fits. */
+    if (vma->vm_pgoff >= epm_pages)
+      return -EINVAL;
+    off = vma->vm_pgoff << PAGE_SHIFT;
+    if (vsize > epm->size - off)
+      return -EINVAL;
+    paddr = epm->pa + off;
+    ret = remap_pfn_range(vma,
                     vma->vm_start,
                     paddr >> PAGE_SHIFT,
                     vsize, vma->vm_page_prot);
+    if (ret)
+      return ret;
   }
   else
   {
     psize = utm->size;
     if (vsize > psize)
       return -EINVAL;
-    remap_pfn_range(vma,
+    ret = remap_pfn_range(vma,
                     vma->vm_start,
                     __pa(utm->ptr) >> PAGE_SHIFT,
                     vsize, vma->vm_page_prot);
+    if (ret)
+      return ret;
   }
   return 0;
 }
